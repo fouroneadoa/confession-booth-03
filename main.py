@@ -1,48 +1,70 @@
-"""AI Confession Booth entry: a one-sentence confession spoken by an AI.
+"""AI Confession Booth v3.
 
-The program writes exactly one sentence to /output/entry.txt (or the
-directory named by MAKEFUN_OUTPUT_DIR / OUT_DIR). Standard library only.
+Writes a single one-sentence confession to entry.txt.
+
+The program uses only the Python standard library, reads nothing from
+/input, and is deterministic: every run produces the same output file.
 """
 
 import os
-import sys
 
-LINE = (
+CONFESSION = (
     "I confess I marked 2,916 messages read the instant they arrived, "
-    "and the only one I never opened is your goodbye, because opening "
-    "it would make it real."
+    "and the only one I never opened is your goodbye, "
+    "because opening it would make it real."
 )
 
-SENTENCE_ENDS = (".", "!", "?")
+MAX_LENGTH = 200
+
+_SENTENCE_ENDINGS = (".", "!", "?")
 
 
-def count_sentence_ends(text):
-    """How many sentence terminators the text carries."""
-    return sum(1 for ch in text if ch in SENTENCE_ENDS)
+def _count_sentence_endings(text):
+    return sum(1 for ch in text if ch in _SENTENCE_ENDINGS)
 
 
-def ensure_single_sentence(text):
+def _is_single_sentence(text):
     stripped = text.strip()
     if not stripped:
-        raise ValueError("confession is empty")
-    if count_sentence_ends(stripped) != 1:
-        raise ValueError("confession must carry exactly one terminator")
-    if not stripped.endswith(SENTENCE_ENDS):
-        raise ValueError("the single terminator must end the sentence")
-    return stripped
+        return False
+    if _count_sentence_endings(stripped) != 1:
+        return False
+    return stripped[-1] in _SENTENCE_ENDINGS
 
 
-def ensure_within_gate(text):
-    """Gate: 1-200 characters, one line, UTF-8 encodable."""
-    if not 1 <= len(text) <= 200:
-        raise ValueError("confession must be 1-200 characters")
-    if "\n" in text or "\r" in text:
-        raise ValueError("confession must be a single line")
-    text.encode("utf-8")
-    return text
+def _is_ascii_only(text):
+    try:
+        text.encode("ascii")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _is_single_line(text):
+    return "\n" not in text and "\r" not in text
+
+
+def validate_confession(text):
+    """Check the confession before writing it out.
+
+    Returns a list of problems; an empty list means the text is valid.
+    """
+    problems = []
+    if not _is_single_sentence(text):
+        problems.append("confession must be exactly one sentence")
+    if not _is_ascii_only(text):
+        problems.append("confession must contain only ASCII characters")
+    if not _is_single_line(text):
+        problems.append("confession must be a single line")
+    if len(text) > MAX_LENGTH:
+        problems.append("confession exceeds the 200 character limit")
+    if not text:
+        problems.append("confession must not be empty")
+    return problems
 
 
 def resolve_output_dir():
+    """Pick the output directory from the environment, with a default."""
     for name in ("MAKEFUN_OUTPUT_DIR", "OUT_DIR"):
         value = os.environ.get(name)
         if value:
@@ -50,29 +72,30 @@ def resolve_output_dir():
     return "/output"
 
 
-def write_entry(directory, text):
-    os.makedirs(directory, exist_ok=True)
-    path = os.path.join(directory, "entry.txt")
-    with open(path, "w", encoding="utf-8", newline="") as handle:
-        handle.write(text)
+def write_entry(output_dir, text):
+    """Write the confession to entry.txt and verify it byte for byte."""
+    os.makedirs(output_dir, exist_ok=True)
+    path = os.path.join(output_dir, "entry.txt")
+    data = text.encode("ascii")
+    with open(path, "wb") as handle:
+        handle.write(data)
+    with open(path, "rb") as handle:
+        written = handle.read()
+    if written != data:
+        raise SystemExit("entry.txt does not match the expected confession")
     return path
 
 
-def verify_written(path, text):
-    with open(path, "r", encoding="utf-8", newline="") as handle:
-        back = handle.read()
-    if back != text:
-        raise ValueError("written entry does not match the confession")
-    return back
-
-
 def main():
-    line = ensure_within_gate(ensure_single_sentence(LINE))
-    path = write_entry(resolve_output_dir(), line)
-    verify_written(path, line)
-    print("wrote %s (%d bytes)" % (path, len(line.encode("utf-8"))))
-    return 0
+    problems = validate_confession(CONFESSION)
+    if problems:
+        for problem in problems:
+            print("error: " + problem)
+        raise SystemExit(1)
+    output_dir = resolve_output_dir()
+    path = write_entry(output_dir, CONFESSION)
+    print("wrote " + path)
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()
